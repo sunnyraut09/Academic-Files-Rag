@@ -1,77 +1,82 @@
 from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
-
-from backend.embeddings import get_embeddings
-from backend.vectorstore import search_chunks
-
+from langchain_google_genai import (
+    GoogleGenerativeAIEmbeddings,
+    ChatGoogleGenerativeAI
+)
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 load_dotenv()
 
+# Our tiny knowledge base
+knowledge = """
+RAG stands for Retrieval-Augmented Generation.
+RAG retrieves relevant information from a knowledge base
+and gives that information to an LLM as context.
+Embeddings convert text into vectors.
+Chroma is a vector database used to store and search embeddings.
+"""
 
-# Embedding model used for converting the user's question into a vector
-embeddings_model = get_embeddings()
+# 1. Convert text into Documents
+documents = [
+    Document(page_content=knowledge)
+]
 
+# 2. Split into chunks
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=200,
+    chunk_overlap=30
+)
 
-# LLM used to generate the final answer
+chunks = splitter.split_documents(documents)
+
+# 3. Create embeddings
+embeddings = GoogleGenerativeAIEmbeddings(
+    model="gemini-embedding-001"
+)
+
+# 4. Store chunks in Chroma
+vectorstore = Chroma.from_documents(
+    chunks,
+    embedding=embeddings
+)
+
+# 5. Retriever
+retriever = vectorstore.as_retriever(
+    search_kwargs={"k": 3}
+)
+
+# 6. Gemini
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.6-flash",
+    model="gemini-2.5-flash",
+    temperature=0
 )
 
 
 def ask_rag(question):
 
-    # 1. Convert the user's question into an embedding
-    query_embedding = embeddings_model.embed_query(question)
+    # Retrieve relevant chunks
+    docs = retriever.invoke(question)
 
-    # 2. Search Pinecone for the most relevant chunks
-    results = search_chunks(
-        query_embedding,
-        top_k=3
+    context = "\n\n".join(
+        doc.page_content for doc in docs
     )
 
-    # 3. Extract text from retrieved chunks
-    context_parts = []
-
-    for match in results.matches:
-        text = match.metadata.get("text", "")
-
-        if text:
-            context_parts.append(text)
-
-    context = "\n\n".join(context_parts)
-
-    # 4. Send retrieved context to Gemini
+    # Give retrieved context to Gemini
     prompt = f"""
-Answer the question using only the provided context.
+    Answer the question using only the context.
 
-Context:
-{context}
+    Context:
+    {context}
 
-Question:
-{question}
-"""
+    Question:
+    {question}
+    """
 
     response = llm.invoke(prompt)
 
-    # 5. Convert Gemini's content into a simple string
-    answer_text = response.content
-
-    if isinstance(answer_text, list):
-        answer_text = "".join(
-            item.get("text", "")
-            for item in answer_text
-            if isinstance(item, dict)
-        )
-
-    # 6. Return a clean API response
     return {
-        "answer": answer_text,
-        "sources": [
-            {
-                "source": match.metadata.get("source", ""),
-                "page": match.metadata.get("page", ""),
-                "score": round(match.score, 4)
-            }
-            for match in results.matches
-        ]
+        "answer": response.content,
+        "sources": [doc.page_content for doc in docs]
     }
