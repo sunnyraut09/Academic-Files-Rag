@@ -1,82 +1,80 @@
-from dotenv import load_dotenv
-from langchain_google_genai import (
-    GoogleGenerativeAIEmbeddings,
-    ChatGoogleGenerativeAI
+from langchain_google_genai import ChatGoogleGenerativeAI
+from hybrid_search import hybrid_search
+from config import LLM_MODEL, TEMPERATURE, TOP_K_RESULTS
+
+# Gemini LLM
+llm = ChatGoogleGenerativeAI(
+    model=LLM_MODEL,
+    temperature=TEMPERATURE
 )
-from langchain_chroma import Chroma
-from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-load_dotenv()
+def ask_rag(
+    question: str,
+    top_k: int = TOP_K_RESULTS,
+    metadata_filter: dict | None = None
+):
+    """
+    Retrieve relevant documents and generate an answer
+    using Gemini.
+    """
+    question = str(question).strip()
+    if not question:
+        return {"answer": "Please provide a valid question.", "sources": []}
 
-# Our tiny knowledge base
-knowledge = """
-RAG stands for Retrieval-Augmented Generation.
-RAG retrieves relevant information from a knowledge base
-and gives that information to an LLM as context.
-Embeddings convert text into vectors.
-Chroma is a vector database used to store and search embeddings.
+    if metadata_filter is not None and not isinstance(metadata_filter, dict):
+        metadata_filter = None
+
+    try:
+        # 1. Retrieve relevant chunks
+        documents = hybrid_search(
+            query=question,
+            top_k=top_k,
+            metadata_filter=metadata_filter
+        )
+        if documents is None:
+            documents = []
+    except Exception:
+        documents = []
+
+    # 2. Create context from retrieved chunks
+    context = "\n\n".join(
+        document.get("text", "")
+        for document in documents
+        if document.get("text")
+    )[:15000]
+
+    # 3. Prompt Gemini
+    prompt = f"""
+Answer the question using only the provided context.
+
+If the answer cannot be found in the context, say:
+"I don't have enough information in the provided notes."
+
+Context:
+{context}
+
+Question:
+{question}
+
+Answer:
 """
 
-# 1. Convert text into Documents
-documents = [
-    Document(page_content=knowledge)
-]
+    # 4. Generate answer
+    try:
+        response = llm.invoke(prompt)
+        final_answer = response.content
+    except Exception:
+        final_answer = "The AI service is temporarily unavailable."
 
-# 2. Split into chunks
-splitter = RecursiveCharacterTextSplitter(
-    chunk_size=200,
-    chunk_overlap=30
-)
-
-chunks = splitter.split_documents(documents)
-
-# 3. Create embeddings
-embeddings = GoogleGenerativeAIEmbeddings(
-    model="gemini-embedding-001"
-)
-
-# 4. Store chunks in Chroma
-vectorstore = Chroma.from_documents(
-    chunks,
-    embedding=embeddings
-)
-
-# 5. Retriever
-retriever = vectorstore.as_retriever(
-    search_kwargs={"k": 3}
-)
-
-# 6. Gemini
-llm = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash",
-    temperature=0
-)
-
-
-def ask_rag(question):
-
-    # Retrieve relevant chunks
-    docs = retriever.invoke(question)
-
-    context = "\n\n".join(
-        doc.page_content for doc in docs
-    )
-
-    # Give retrieved context to Gemini
-    prompt = f"""
-    Answer the question using only the context.
-
-    Context:
-    {context}
-
-    Question:
-    {question}
-    """
-
-    response = llm.invoke(prompt)
-
+    # 5. Return answer + sources
     return {
-        "answer": response.content,
-        "sources": [doc.page_content for doc in docs]
+        "answer": final_answer,
+        "sources": [
+            {
+                "text": document.get("text", "No text found"),
+                "score": document.get("score", 0.0),
+                "metadata": document.get("metadata", {})
+            }
+            for document in documents
+        ]
     }
