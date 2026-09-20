@@ -1,6 +1,6 @@
-from vectorstore import index
-from embeddings import embedding_model
-from config import TOP_K_RESULTS
+from backend.vectorstore import get_pinecone_index
+from backend.embeddings import get_embeddings
+from backend.config import TOP_K_RESULTS
 
 def retrieve_documents(
     query: str,
@@ -24,10 +24,18 @@ def retrieve_documents(
         top_k = TOP_K_RESULTS
 
     # --- NEW CHANGE: Start try block to safely handle internet/database going offline ---
+    index = get_pinecone_index()
+    embedding_model = get_embeddings()
     try:
         # 1. Convert user's question into an embedding
+
+        # --- NEW CHANGE: Print the exact question being searched ---
+        print(f"STEP 1: Converting question to numbers: {query}")
         query_vector = embedding_model.embed_query(query)
 
+
+# --- NEW CHANGE: Print right before asking Pinecone ---
+        print("STEP 2: Searching Pinecone database...")
         # 2. Search Pinecone
         results = index.query(
             vector=query_vector,
@@ -35,6 +43,12 @@ def retrieve_documents(
             include_metadata=True,
             filter=metadata_filter
         )
+
+        # --- NEW CHANGE: Print how many results Pinecone actually found ---
+        match_count = len(results.get("matches", []))
+        print(f"STEP 3: Pinecone found {match_count} matches.")
+
+        
     # --- NEW CHANGE: Catch the error and return an empty list so the app does not crash ---
     except Exception as error:
         print(f"Network error: {error}")

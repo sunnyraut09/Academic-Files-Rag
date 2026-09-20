@@ -1,6 +1,6 @@
+from backend.hybrid_search import retrieve_documents as hybrid_search
+from backend.config import TOP_K_RESULTS,LLM_MODEL,TEMPERATURE
 from langchain_google_genai import ChatGoogleGenerativeAI
-from hybrid_search import hybrid_search
-from config import LLM_MODEL, TEMPERATURE, TOP_K_RESULTS
 
 # Gemini LLM
 llm = ChatGoogleGenerativeAI(
@@ -33,7 +33,8 @@ def ask_rag(
         )
         if documents is None:
             documents = []
-    except Exception:
+    except Exception as e:
+        print(f"RAG SEARCH CRASH: {e}")
         documents = []
 
     # 2. Create context from retrieved chunks
@@ -63,7 +64,9 @@ Answer:
     try:
         response = llm.invoke(prompt)
         final_answer = response.content
-    except Exception:
+    except Exception as e:
+        
+        print(f"GEMINI ERROR: {e}") 
         final_answer = "The AI service is temporarily unavailable."
 
     # 5. Return answer + sources

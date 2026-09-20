@@ -12,10 +12,23 @@ def ingest_document(file_path):
 
     # 2. Add metadata
     documents = add_metadata(documents)
+    print(f"DEBUG 1: Loaded {len(documents) if documents else 0} pages from the PDF.")
 
+    print(f"DEBUG TEXT: {documents[0].page_content}")
+
+    
     # 3. Split into chunks
     chunks = split_documents(documents)
+    print(f"DEBUG 2: Created {len(chunks) if chunks else 0} chunks from the pages.")
 
+    #SAFETY CHECK
+    if not chunks:
+        print("DEBUG 3: No chunks to store, stopping ingestion.")
+        return {
+            "message": "Failed: No chunks created",
+            "total_pages": len(documents) if documents else 0,
+            "total_chunks": 0
+        }
     # 4. Create embeddings
     embeddings_model = get_embeddings()
 

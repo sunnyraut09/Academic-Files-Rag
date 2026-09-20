@@ -15,8 +15,7 @@ MAX_FILE_SIZE_MB = 20
 
 EMBEDDING_MODEL = "gemini-embedding-001"
 
-
-LLM_MODEL = "gemini-2.5-flash"
+LLM_MODEL = "gemini-3.6-flash"
 TEMPERATURE = 0.0
 
 TOP_K_RESULTS = 5

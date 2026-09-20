@@ -19,7 +19,7 @@ if index_name not in existing_indexes:
 
     pc.create_index(
         name=index_name,
-        dimension=3072,
+        dimension=768,
         metric="cosine",
         spec=ServerlessSpec(
             cloud="aws",
