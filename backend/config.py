@@ -11,7 +11,7 @@ VECTOR_DB_DIR = BASE_DIR / "chroma_db"
 
 
 ALLOWED_EXTENSIONS = {".pdf"}
-MAX_FILE_SIZE_MB = 20
+MAX_FILE_SIZE_MB = 50
 
 EMBEDDING_MODEL = "gemini-embedding-001"
 
