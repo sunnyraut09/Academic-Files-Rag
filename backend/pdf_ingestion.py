@@ -1,6 +1,8 @@
+import os
 import pymupdf
 from langchain_community.document_loaders import PyPDFLoader
 
+os.environ["TESSDATA_PREFIX"] = r"C:\Program Files\Tesseract-OCR\tessdata"
 
 # A page with fewer than this many meaningful characters is treated
 # as potentially scanned/image-only and sent through OCR.

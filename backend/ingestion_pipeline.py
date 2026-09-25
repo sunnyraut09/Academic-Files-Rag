@@ -2,6 +2,7 @@ import os
 
 from backend.config import MAX_FILE_SIZE_MB
 
+os.environ["TESSDATA_PREFIX"] = r"C:\Program Files\Tesseract-OCR\tessdata"
 
 from backend.document_loader import load_document
 from backend.document_metadata import add_metadata
