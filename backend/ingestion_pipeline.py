@@ -1,20 +1,32 @@
+import os
+
+from backend.config import MAX_FILE_SIZE_MB
+
+
 from backend.document_loader import load_document
 from backend.document_metadata import add_metadata
 from backend.chunking import split_documents
 from backend.embeddings import get_embeddings
 from backend.vectorstore import store_chunks
 
-
 def ingest_document(file_path):
+
+    # Check file size before starting ingestion
+    file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
+
+    if file_size_mb > MAX_FILE_SIZE_MB:
+        raise ValueError(
+            f"File is too large. Maximum allowed size is "
+            f"{MAX_FILE_SIZE_MB} MB."
+        )
 
     # 1. Load document
     documents = load_document(file_path)
-
     # 2. Add metadata
     documents = add_metadata(documents)
     print(f"DEBUG 1: Loaded {len(documents) if documents else 0} pages from the PDF.")
 
-    print(f"DEBUG TEXT: {documents[0].page_content}")
+
 
     
     # 3. Split into chunks
