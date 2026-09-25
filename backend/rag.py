@@ -1,13 +1,14 @@
 from backend.hybrid_search import retrieve_documents as hybrid_search
 from backend.config import TOP_K_RESULTS,LLM_MODEL,TEMPERATURE
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langsmith import traceable
 
 # Gemini LLM
 llm = ChatGoogleGenerativeAI(
     model=LLM_MODEL,
     temperature=TEMPERATURE
 )
-
+@traceable(name="ask_rag")
 def ask_rag(
     question: str,
     top_k: int = TOP_K_RESULTS,
