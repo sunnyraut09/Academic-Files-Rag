@@ -15,3 +15,7 @@ frontend/dist/
 
 # Chroma/local data
 chroma_db/
+
+# Uploaded files (keep user documents out of git)
+backend/uploads/
+uploads/

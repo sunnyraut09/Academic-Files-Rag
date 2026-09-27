@@ -1,10 +1,25 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function App() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState([]);
   const [file, setFile] = useState(null);
+  const [files, setFiles] = useState([]);
+
+  async function refreshFiles() {
+    try {
+      const response = await fetch("http://127.0.0.1:8000/files");
+      const data = await response.json();
+      setFiles(data.files || []);
+    } catch (err) {
+      console.error("Failed to load files:", err);
+    }
+  }
+
+  useEffect(() => {
+    refreshFiles();
+  }, []);
 
   async function uploadFile() {
     if (!file) return;
@@ -12,12 +27,18 @@ function App() {
     const formData = new FormData();
     formData.append("file", file);
 
-    await fetch("http://127.0.0.1:8000/upload", {
+    const response = await fetch("http://127.0.0.1:8000/upload", {
       method: "POST",
       body: formData,
     });
-    
-    alert("File uploaded successfully!");
+
+    if (response.ok) {
+      alert("File uploaded successfully!");
+      setFile(null);
+      refreshFiles();
+    } else {
+      alert("Upload failed. Please try again.");
+    }
   }
 
   async function askQuestion() {
@@ -46,7 +67,30 @@ function App() {
 
       <input type="file" onChange={(e) => setFile(e.target.files[0])} />
       <button onClick={uploadFile}>Upload File</button>
-      
+
+      <br /><br />
+
+      <h3>Uploaded Files</h3>
+
+      {files.length === 0 ? (
+        <p>No files uploaded yet.</p>
+      ) : (
+        <ul>
+          {files.map((f) => (
+            <li key={f.name}>
+              <a
+                href={`http://127.0.0.1:8000/files/${encodeURIComponent(f.name)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {f.name}
+              </a>{" "}
+              ({f.size_mb} MB)
+            </li>
+          ))}
+        </ul>
+      )}
+
       <br /><br />
 
       <input
