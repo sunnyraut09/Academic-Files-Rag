@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 function App() {
@@ -6,6 +7,7 @@ function App() {
   const [sources, setSources] = useState([]);
   const [file, setFile] = useState(null);
   const [files, setFiles] = useState([]);
+  const [asking, setAsking] = useState(false);
 
   async function refreshFiles() {
     try {
@@ -23,7 +25,7 @@ function App() {
 
   async function uploadFile() {
     if (!file) return;
-    
+
     const formData = new FormData();
     formData.append("file", file);
 
@@ -42,33 +44,63 @@ function App() {
   }
 
   async function askQuestion() {
-    const response = await fetch(
-      "http://127.0.0.1:8000/ask",
-      {
+    if (asking || !question.trim()) return;
+
+    setAsking(true);
+
+    try {
+      const response = await fetch("http://127.0.0.1:8000/ask", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          question: question
-        })
-      }
-    );
+          question: question,
+        }),
+      });
 
-    const data = await response.json();
-    console.log("Data from backend:", data);
-    setAnswer(data.answer);
-    setSources(data.sources);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Failed to get an answer");
+      }
+
+      console.log("Data from backend:", data);
+
+      setAnswer(data.answer);
+      setSources(data.sources || []);
+    } catch (err) {
+      console.error("Question failed:", err);
+      setAnswer("Something went wrong while processing your question.");
+      setSources([]);
+    } finally {
+      setAsking(false);
+    }
   }
 
+  const displayedAnswer =
+    Array.isArray(answer)
+      ? answer.map((item) => item.text || "").join("\n")
+      : typeof answer === "object" && answer !== null
+        ? answer.text || ""
+        : answer;
+
   return (
-    <div>
+    <div style={{ maxWidth: "900px", margin: "40px auto", padding: "20px" }}>
       <h1>Academic RAG</h1>
 
-      <input type="file" onChange={(e) => setFile(e.target.files[0])} />
-      <button onClick={uploadFile}>Upload File</button>
+      <div>
+        <input
+          type="file"
+          accept=".pdf"
+          onChange={(e) => setFile(e.target.files[0] || null)}
+        />
+        <button onClick={uploadFile} disabled={!file}>
+          Upload File
+        </button>
+      </div>
 
-      <br /><br />
+      <br />
 
       <h3>Uploaded Files</h3>
 
@@ -91,32 +123,106 @@ function App() {
         </ul>
       )}
 
-      <br /><br />
+      <hr />
+
+      <h3>Ask a Question</h3>
 
       <input
         value={question}
-        onChange={(e) =>
-          setQuestion(e.target.value)
-        }
+        onChange={(e) => setQuestion(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") askQuestion();
+        }}
         placeholder="Ask something..."
+        style={{ width: "70%", padding: "10px" }}
       />
 
-      <button onClick={askQuestion}>
-        Ask
+      <button
+        onClick={askQuestion}
+        disabled={asking || !question.trim()}
+        style={{ marginLeft: "8px", padding: "10px 18px" }}
+      >
+        {asking ? "Thinking..." : "Ask"}
       </button>
 
       <h3>Answer</h3>
-            
-      {/* This checks if the answer is a list (Array) and extracts the text from the first item */}
-      <p>{Array.isArray(answer) ? answer[0].text : (typeof answer === 'object' ? answer.text : answer)}</p>
 
-      <h3>Retrieved Sources</h3>
+      <div
+        style={{
+          padding: "15px",
+          background: "#f5f5f5",
+          borderRadius: "8px",
+          whiteSpace: "pre-wrap",
+          lineHeight: "1.6",
+        }}
+      >
+        {displayedAnswer || "Your answer will appear here."}
+      </div>
 
-      {sources && sources.map((source, index) => (
-        <p key={index}>
-          {source.text ? source.text : "No text available"}
-        </p>
-      ))}
+      <h3>Retrieved Sources ({sources.length})</h3>
+
+      {sources.length === 0 ? (
+        <p>No sources retrieved yet.</p>
+      ) : (
+        <div style={{ display: "grid", gap: "15px" }}>
+          {sources.map((source, index) => {
+            const metadata = source.metadata || {};
+            const filename = metadata.source || "Unknown document";
+            const page = metadata.page;
+
+            return (
+              <div
+                key={index}
+                style={{
+                  border: "1px solid #ddd",
+                  borderRadius: "8px",
+                  padding: "16px",
+                  background: "#fff",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "8px",
+                    marginBottom: "10px",
+                  }}
+                >
+                  <strong>📄 {filename}</strong>
+
+                  <span
+                    style={{
+                      background: "#eee",
+                      padding: "5px 10px",
+                      borderRadius: "20px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    {page !== undefined && page !== null
+                      ? `Page ${page}`
+                      : "Page unavailable"}
+                  </span>
+                </div>
+
+                <p
+                  style={{
+                    margin: 0,
+                    color: "#444",
+                    lineHeight: "1.6",
+                    whiteSpace: "pre-wrap",
+                    maxHeight: "180px",
+                    overflowY: "auto",
+                  }}
+                >
+                  {source.text || "No source text available."}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
