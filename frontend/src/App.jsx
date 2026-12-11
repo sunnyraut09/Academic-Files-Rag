@@ -1,228 +1,203 @@
+import { useCallback, useEffect, useState } from "react";
+import { checkBackendHealth, fetchFiles } from "./api/client";
+import { AssistantView } from "./components/AssistantView";
+import { DocumentsView } from "./components/DocumentsView";
+import { HomeView } from "./components/HomeView";
+import { BrandLogo, MenuIcon } from "./components/Icons";
+import { Sidebar } from "./components/Sidebar";
+import "./App.css";
 
-import { useEffect, useState } from "react";
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem("academic-rag-theme");
+    if (saved === "light" || saved === "dark") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  ) {
+    return "dark";
+  }
+  return "light";
+}
 
 function App() {
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [sources, setSources] = useState([]);
-  const [file, setFile] = useState(null);
-  const [files, setFiles] = useState([]);
-  const [asking, setAsking] = useState(false);
+  const [activeView, setActiveView] = useState("home");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState(getInitialTheme);
 
-  async function refreshFiles() {
-    try {
-      const response = await fetch("http://127.0.0.1:8000/files");
-      const data = await response.json();
-      setFiles(data.files || []);
-    } catch (err) {
-      console.error("Failed to load files:", err);
-    }
-  }
+  const [files, setFiles] = useState([]);
+  const [loadingFiles, setLoadingFiles] = useState(true);
+  const [filesError, setFilesError] = useState("");
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [sessionFileMeta, setSessionFileMeta] = useState({});
+  const [turns, setTurns] = useState([]);
 
   useEffect(() => {
-    refreshFiles();
-  }, []);
-
-  async function uploadFile() {
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append("file", file);
-
-    const response = await fetch("http://127.0.0.1:8000/upload", {
-      method: "POST",
-      body: formData,
-    });
-
-    if (response.ok) {
-      alert("File uploaded successfully!");
-      setFile(null);
-      refreshFiles();
-    } else {
-      alert("Upload failed. Please try again.");
-    }
-  }
-
-  async function askQuestion() {
-    if (asking || !question.trim()) return;
-
-    setAsking(true);
-
+    document.documentElement.setAttribute("data-theme", theme);
     try {
-      const response = await fetch("http://127.0.0.1:8000/ask", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          question: question,
-        }),
-      });
+      localStorage.setItem("academic-rag-theme", theme);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [theme]);
 
-      const data = await response.json();
+  const loadWorkspaceData = useCallback(async (signal) => {
+    try {
+      const [healthResult, filesResult] = await Promise.allSettled([
+        checkBackendHealth(signal),
+        fetchFiles(signal),
+      ]);
 
-      if (!response.ok) {
-        throw new Error(data.detail || "Failed to get an answer");
+      if (signal?.aborted) return;
+
+      if (healthResult.status === "fulfilled") {
+        setBackendStatus("online");
+      } else {
+        setBackendStatus("offline");
       }
 
-      console.log("Data from backend:", data);
-
-      setAnswer(data.answer);
-      setSources(data.sources || []);
-    } catch (err) {
-      console.error("Question failed:", err);
-      setAnswer("Something went wrong while processing your question.");
-      setSources([]);
+      if (filesResult.status === "fulfilled") {
+        setFiles(filesResult.value);
+        setFilesError("");
+        if (healthResult.status === "rejected") {
+          setBackendStatus("online");
+        }
+      } else {
+        setFilesError(
+          filesResult.reason?.message ||
+            "Could not reach the backend API at http://127.0.0.1:8000."
+        );
+      }
     } finally {
-      setAsking(false);
+      if (!signal?.aborted) {
+        setLoadingFiles(false);
+      }
     }
-  }
+  }, []);
 
-  const displayedAnswer =
-    Array.isArray(answer)
-      ? answer.map((item) => item.text || "").join("\n")
-      : typeof answer === "object" && answer !== null
-        ? answer.text || ""
-        : answer;
+  useEffect(() => {
+    const controller = new AbortController();
+    loadWorkspaceData(controller.signal);
+    return () => controller.abort();
+  }, [loadWorkspaceData]);
+
+  const handleManualRefresh = useCallback(async () => {
+    setLoadingFiles(true);
+    setBackendStatus("checking");
+    await loadWorkspaceData();
+  }, [loadWorkspaceData]);
+
+  const handleUploadComplete = useCallback(
+    async ({ filename, result }) => {
+      if (
+        filename &&
+        result &&
+        !result.duplicate &&
+        typeof result.total_pages === "number"
+      ) {
+        setSessionFileMeta((prev) => ({
+          ...prev,
+          [filename]: {
+            total_pages: result.total_pages,
+            total_chunks: result.total_chunks,
+          },
+        }));
+      }
+      setLoadingFiles(true);
+      await loadWorkspaceData();
+    },
+    [loadWorkspaceData]
+  );
 
   return (
-    <div style={{ maxWidth: "900px", margin: "40px auto", padding: "20px" }}>
-      <h1>Academic RAG</h1>
-
-      <div>
-        <input
-          type="file"
-          accept=".pdf"
-          onChange={(e) => setFile(e.target.files[0] || null)}
-        />
-        <button onClick={uploadFile} disabled={!file}>
-          Upload File
-        </button>
-      </div>
-
-      <br />
-
-      <h3>Uploaded Files</h3>
-
-      {files.length === 0 ? (
-        <p>No files uploaded yet.</p>
-      ) : (
-        <ul>
-          {files.map((f) => (
-            <li key={f.name}>
-              <a
-                href={`http://127.0.0.1:8000/files/${encodeURIComponent(f.name)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {f.name}
-              </a>{" "}
-              ({f.size_mb} MB)
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <hr />
-
-      <h3>Ask a Question</h3>
-
-      <input
-        value={question}
-        onChange={(e) => setQuestion(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") askQuestion();
-        }}
-        placeholder="Ask something..."
-        style={{ width: "70%", padding: "10px" }}
+    <div className="app-layout">
+      <Sidebar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        files={files}
+        backendStatus={backendStatus}
+        onRefreshStatus={handleManualRefresh}
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((prev) => (prev === "dark" ? "light" : "dark"))
+        }
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
       />
 
-      <button
-        onClick={askQuestion}
-        disabled={asking || !question.trim()}
-        style={{ marginLeft: "8px", padding: "10px 18px" }}
-      >
-        {asking ? "Thinking..." : "Ask"}
-      </button>
+      <div className="app-main-column">
+        <header className="mobile-topbar">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open navigation menu"
+          >
+            <MenuIcon size={20} />
+          </button>
 
-      <h3>Answer</h3>
+          <button
+            type="button"
+            className="mobile-brand brand-home-btn"
+            onClick={() => setActiveView("home")}
+          >
+            <BrandLogo className="brand-logo-sm" />
+            <span>DocuMind</span>
+          </button>
 
-      <div
-        style={{
-          padding: "15px",
-          background: "#f5f5f5",
-          borderRadius: "8px",
-          whiteSpace: "pre-wrap",
-          lineHeight: "1.6",
-        }}
-      >
-        {displayedAnswer || "Your answer will appear here."}
+          <div className="mobile-nav-pills">
+            <button
+              type="button"
+              className={`mobile-switch-btn ${activeView === "assistant" ? "is-active" : ""}`}
+              onClick={() => setActiveView("assistant")}
+            >
+              Ask
+            </button>
+            <button
+              type="button"
+              className={`mobile-switch-btn ${activeView === "documents" ? "is-active" : ""}`}
+              onClick={() => setActiveView("documents")}
+            >
+              Docs ({files.length})
+            </button>
+          </div>
+        </header>
+
+        <main className="app-main-content">
+          {activeView === "home" ? (
+            <HomeView
+              files={files}
+              loadingFiles={loadingFiles}
+              backendStatus={backendStatus}
+              onStartAsking={() => setActiveView("assistant")}
+              onExploreDocuments={() => setActiveView("documents")}
+            />
+          ) : activeView === "assistant" ? (
+            <AssistantView
+              files={files}
+              turns={turns}
+              onAddTurn={(turn) => setTurns((prev) => [...prev, turn])}
+              onClearTurns={() => setTurns([])}
+              onGoToDocuments={() => setActiveView("documents")}
+            />
+          ) : (
+            <DocumentsView
+              files={files}
+              loadingFiles={loadingFiles}
+              filesError={filesError}
+              sessionFileMeta={sessionFileMeta}
+              onRefreshFiles={handleManualRefresh}
+              onUploadComplete={handleUploadComplete}
+              onGoToAssistant={() => setActiveView("assistant")}
+            />
+          )}
+        </main>
       </div>
-
-      <h3>Retrieved Sources ({sources.length})</h3>
-
-      {sources.length === 0 ? (
-        <p>No sources retrieved yet.</p>
-      ) : (
-        <div style={{ display: "grid", gap: "15px" }}>
-          {sources.map((source, index) => {
-            const metadata = source.metadata || {};
-            const filename = metadata.source || "Unknown document";
-            const page = metadata.page;
-
-            return (
-              <div
-                key={index}
-                style={{
-                  border: "1px solid #ddd",
-                  borderRadius: "8px",
-                  padding: "16px",
-                  background: "#fff",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "8px",
-                    marginBottom: "10px",
-                  }}
-                >
-                  <strong>📄 {filename}</strong>
-
-                  <span
-                    style={{
-                      background: "#eee",
-                      padding: "5px 10px",
-                      borderRadius: "20px",
-                      fontSize: "13px",
-                    }}
-                  >
-                    {page !== undefined && page !== null
-                      ? `Page ${page}`
-                      : "Page unavailable"}
-                  </span>
-                </div>
-
-                <p
-                  style={{
-                    margin: 0,
-                    color: "#444",
-                    lineHeight: "1.6",
-                    whiteSpace: "pre-wrap",
-                    maxHeight: "180px",
-                    overflowY: "auto",
-                  }}
-                >
-                  {source.text || "No source text available."}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }
