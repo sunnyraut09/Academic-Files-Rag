@@ -1,32 +1,32 @@
 # DocuMind
 
-**AI-Powered Document Intelligence — built with Retrieval-Augmented Generation (RAG).**
+**AI-Powered Document Intelligence | Retrieval-Augmented Generation (RAG)**
 
-DocuMind allows users to upload PDF documents, index their contents, and ask natural-language questions about them. It retrieves relevant document passages using semantic vector search and uses Google's Gemini models to generate context-grounded answers with source references.
+DocuMind is an AI-powered document question-answering application that lets users upload PDF files and ask natural-language questions about their contents.
 
-## Overview
+Built using **FastAPI, React, Google Gemini and Pinecone**, DocuMind combines document processing, OCR, semantic vector search and Large Language Models to generate context-grounded answers with source references.
 
-Finding specific information across lengthy PDFs, technical notes, and reference documents can be time-consuming.
+Instead of manually searching through lengthy PDFs, users can interact with their documents through a conversational interface.
 
-DocuMind addresses this problem by combining document ingestion, vector search, and Large Language Models to provide a grounded question-answering interface over uploaded PDF documents.
-
-The application also includes document management, safe document deletion, duplicate upload detection, OCR caching, and latency profiling.
+---
 
 ## Key Features
 
-- **PDF Upload:** Upload PDF documents through a modern drag-and-drop web interface.
-- **Document Ingestion:** Extract, process, chunk, and index document content.
-- **OCR Support:** Extract text from scanned or image-based PDF pages.
-- **OCR Caching:** Cache OCR results to avoid unnecessary repeated processing.
-- **Semantic Retrieval:** Retrieve relevant document passages using Pinecone.
-- **AI-Powered Question Answering:** Generate answers using Google's Gemini models.
-- **Source Attribution:** Return retrieved passages with document and page metadata.
-- **Grounded Responses:** Instruct the LLM to rely on retrieved context and acknowledge insufficient information rather than inventing answers.
-- **Duplicate Detection:** Identify previously indexed documents using SHA-256 content hashing.
-- **Document Management:** List and retrieve uploaded documents.
-- **Performance Monitoring:** Measure ingestion and query-processing latency.
+- **PDF Upload & Processing:** Upload PDF documents through a modern web interface.
+- **Document Ingestion Pipeline:** Extract, clean, chunk and index document content.
+- **OCR Support:** Extract text from scanned and image-based PDF pages using Tesseract.
+- **OCR Caching:** Reuse previously extracted OCR results to reduce repeated processing.
+- **Semantic Search:** Generate embeddings and retrieve relevant passages using Pinecone.
+- **RAG-Based Question Answering:** Use retrieved document context to generate answers with Google Gemini.
+- **Source Attribution:** Return relevant source passages with document and page metadata.
+- **Grounded Responses:** Encourage the model to acknowledge insufficient context rather than fabricate answers.
+- **Duplicate Detection:** Identify previously indexed documents using SHA-256 hashing.
+- **Document Management:** View, retrieve and delete uploaded documents.
+- **Performance Profiling:** Measure processing and query latency across important pipeline stages.
 
-## Architecture
+---
+
+## Application Architecture
 
 ```mermaid
 flowchart TD
@@ -34,60 +34,75 @@ flowchart TD
     B --> C[FastAPI Backend]
 
     C --> D[PDF Upload]
-    D --> E[Document Processing]
-    E --> F[Text Extraction and OCR]
-    F --> G[Chunking]
-    G --> H[Gemini Embeddings]
-    H --> I[Pinecone Vector Database]
+    D --> E[Document Validation]
+    E --> F[SHA-256 Duplicate Detection]
+    F --> G[Text Extraction / OCR]
+    G --> H[Text Chunking]
+    H --> I[Gemini Embeddings]
+    I --> J[(Pinecone Vector Database)]
 
-    B --> J[Ask a Question]
-    J --> C
-    C --> K[Query Embedding and Retrieval]
-    I --> K
-    K --> L[Relevant Context]
-    L --> M[Gemini LLM]
-    M --> N[Answer and Source References]
-    N --> B
+    B --> K[Ask a Question]
+    K --> C
+    C --> L[Query Embedding]
+    L --> M[Semantic Retrieval]
+    J --> M
+    M --> N[Retrieved Context]
+    N --> O[Gemini LLM]
+    O --> P[Grounded Answer + Sources]
+    P --> B
 ```
 
-## Technology Stack
+---
 
-| Component | Technology |
-|---|---|
-| Frontend | React 19 |
-| Frontend tooling | Vite |
-| Backend | Python, FastAPI |
-| LLM | Google Gemini 3.5 Flash Lite |
-| Embedding model | Gemini Embedding 001 |
-| Vector database | Pinecone |
-| Document processing | PyMuPDF, PyPDF |
-| OCR | Tesseract OCR |
-| RAG framework | LangChain |
-| Environment management | uv |
-| Testing | Python unittest |
-| Observability | Custom latency profiling, optional LangSmith tracing |
-
-## How It Works
+## How DocuMind Works
 
 ### 1. Document Ingestion
 
-1. The user uploads a PDF document.
-2. The backend validates the file type and size.
-3. A SHA-256 hash is calculated to identify the document.
-4. Previously indexed documents are detected to prevent duplicate processing.
-5. Text is extracted from the PDF, with OCR used when required.
-6. Extracted content is divided into smaller chunks.
-7. Gemini generates embeddings for the chunks.
-8. The resulting vectors and metadata are stored in Pinecone.
+1. The user uploads a PDF through the frontend.
+2. FastAPI validates the uploaded file.
+3. A SHA-256 hash identifies the document and helps detect duplicates.
+4. Text is extracted from the PDF.
+5. OCR is used when regular text extraction is insufficient.
+6. OCR results can be cached to avoid unnecessary repeated processing.
+7. Extracted text is divided into smaller overlapping chunks.
+8. Gemini generates embeddings for the chunks.
+9. Embeddings and associated metadata are stored in Pinecone.
 
 ### 2. Question Answering
 
 1. The user submits a natural-language question.
 2. The question is converted into an embedding.
-3. Relevant document passages are retrieved from Pinecone.
-4. Retrieved context is passed to the Gemini language model.
-5. The model generates a context-grounded response.
-6. The backend returns the answer and retrieved source information, including available page metadata.
+3. Pinecone retrieves semantically relevant document chunks.
+4. Retrieved passages are supplied as context to the Gemini model.
+5. Gemini generates an answer grounded in the retrieved context.
+6. The backend returns the answer along with available source and page information.
+
+### 3. Document Management
+
+DocuMind also supports document listing, retrieval and deletion.
+
+The deletion workflow is designed to remove the corresponding document data, including its indexed vectors and associated local metadata, rather than simply removing the PDF from the interface.
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19 |
+| Frontend tooling | Vite |
+| Backend | Python, FastAPI |
+| Large Language Model | Google Gemini 3.5 Flash Lite |
+| Embedding Model | Gemini Embedding 001 |
+| Vector Database | Pinecone |
+| RAG Framework | LangChain |
+| PDF Processing | PyMuPDF, PyPDF |
+| OCR | Tesseract OCR |
+| Environment Management | uv |
+| Testing | Python unittest |
+| Observability | Custom latency profiling, optional LangSmith tracing |
+
+---
 
 ## Project Structure
 
@@ -125,16 +140,18 @@ Academic-Files-Rag/
 └── README.md
 ```
 
+---
+
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.12 or later
+- Python 3.12+
 - Node.js and npm
 - uv package manager
 - Google Gemini API key
 - Pinecone API key
-- Tesseract OCR installed and configured for OCR functionality
+- Tesseract OCR for scanned-document processing
 
 ### 1. Clone the repository
 
@@ -143,7 +160,7 @@ git clone https://github.com/sunnyraut09/Academic-Files-Rag.git
 cd Academic-Files-Rag
 ```
 
-### 2. Set up the Python environment
+### 2. Set up the backend environment
 
 ```bash
 uv sync
@@ -157,11 +174,11 @@ Create a `.env` file in the project root:
 GOOGLE_API_KEY=your_google_api_key
 PINECONE_API_KEY=your_pinecone_api_key
 
-# Optional: Enable LangSmith tracing
+# Optional: LangSmith tracing
 LANGSMITH_API_KEY=
 ```
 
-Never commit your actual `.env` file or API keys.
+Never commit your actual API keys or `.env` file.
 
 ### 4. Start the backend
 
@@ -169,7 +186,7 @@ Never commit your actual `.env` file or API keys.
 uv run uvicorn backend.main:app --reload
 ```
 
-Backend runs at:
+Backend:
 
 `http://127.0.0.1:8000`
 
@@ -187,9 +204,11 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite, usually:
+Open the local URL provided by Vite, usually:
 
 `http://localhost:5173`
+
+---
 
 ## API Endpoints
 
@@ -199,7 +218,8 @@ Open the local URL printed by Vite, usually:
 | POST | `/upload` | Upload and index a PDF |
 | POST | `/ask` | Ask a question about indexed documents |
 | GET | `/files` | List uploaded documents |
-| GET | `/files/{filename}` | Retrieve an uploaded document |
+| GET | `/files/{filename}` | Retrieve a document |
+| DELETE | `/files/{filename}` | Delete a document and its associated data |
 
 ### Example: Upload a PDF
 
@@ -216,31 +236,25 @@ curl -X POST "http://127.0.0.1:8000/ask" \
   -d "{\"question\":\"Explain the classification of sensors\"}"
 ```
 
-## Performance and Optimization
+---
 
-The project includes custom performance instrumentation to measure document ingestion and question-answering stages.
+## Performance & Optimization
 
-Optimizations implemented include:
+DocuMind includes custom latency instrumentation to measure different stages of document ingestion and question answering.
+
+Engineering optimizations include:
 
 - Reusing Pinecone and Gemini embedding clients.
 - SHA-256-based document identification.
-- Duplicate upload detection.
-- OCR result caching.
-- Timed ingestion and retrieval stages.
-- Safe document reindexing.
+- Duplicate upload detection to avoid unnecessary ingestion.
+- OCR caching to reduce repeated processing.
+- Timing individual ingestion and retrieval stages.
+- Document reindexing support.
+- Structured handling of processing and external-service errors.
 
-### Observed Query Latency
+Performance measurements depend on the document, query, network and external API response times. Local benchmark results should not be interpreted as production guarantees.
 
-The following measurements were observed during local testing:
-
-| Test query | Total latency |
-|---|---:|
-| Sensor list query | 4.60 seconds |
-| Exact TCS3200 voltage query | 2.84 seconds |
-| Repeated TCS3200 voltage query | 1.98 seconds |
-| Sensor classification query | 3.54 seconds |
-
-These are observed local measurements, not guaranteed production response times.
+---
 
 ## Testing
 
@@ -249,36 +263,43 @@ The project uses Python's built-in `unittest` framework.
 Run the test suite:
 
 ```bash
-python -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -v
 ```
 
-**Latest verified test result: 29 tests passed.**
+Test coverage includes:
 
-Coverage includes:
-
-- File hashing and duplicate detection.
-- Ingestion profiling.
-- Retrieval profiling.
+- Document hashing and duplicate detection.
+- Ingestion and retrieval profiling.
 - OCR quality handling.
 - Document manifest persistence.
-- Error handling and latency measurement.
+- API validation and error handling.
+- Document deletion workflows.
+
+---
 
 ## Current Limitations
 
-- OCR may not perfectly preserve complex PDF layouts, tables, or multi-column content.
-- Retrieval quality depends on document extraction, chunking, and relevance.
-- Response latency depends on external model and vector database services.
+- OCR may not perfectly preserve complex tables, layouts or multi-column content.
+- Retrieval quality depends on document extraction, chunking and embedding relevance.
+- Response latency depends on external Gemini and Pinecone services.
 - The application currently focuses on PDF documents.
-- Local development configuration requires adjustment before production deployment.
+- Additional deployment and security configuration is required before production use.
+
+---
 
 ## Future Improvements
 
 - Improved OCR layout and table extraction.
 - More comprehensive retrieval evaluation.
+- Advanced hybrid search and reranking.
 - Enhanced document filtering and management.
 - Production deployment and scalable infrastructure.
-- Improved user experience and document interaction.
+- Expanded document format support.
 
-## Author
+---
 
-Developed as an AI/GenAI engineering project to explore Retrieval-Augmented Generation, document processing, semantic search, and LLM-powered applications.
+## About
+
+DocuMind is a collaborative AI engineering project exploring Retrieval-Augmented Generation, document intelligence, semantic search, OCR pipelines and LLM-powered applications.
+
+**Repository:** [Academic-Files-Rag](https://github.com/sunnyraut09/Academic-Files-Rag)
