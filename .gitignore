@@ -19,3 +19,8 @@ chroma_db/
 # Uploaded files (keep user documents out of git)
 backend/uploads/
 uploads/
+# OCR cache
+backend/ocr_cache/
+
+# Temporary OCR test files
+test_data/

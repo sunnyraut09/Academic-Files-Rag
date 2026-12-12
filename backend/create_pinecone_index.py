@@ -1,17 +1,18 @@
+
 import os
+import time
 from dotenv import load_dotenv
 from pinecone import Pinecone, ServerlessSpec
-import time
+
 load_dotenv()
 
 api_key = os.getenv("PINECONE_API_KEY")
+index_name = os.getenv("PINECONE_INDEX_NAME", "academic-files-rag-768")
 
 if not api_key:
     raise ValueError("PINECONE_API_KEY not found in .env")
 
 pc = Pinecone(api_key=api_key)
-
-index_name = "academic-files-rag"
 
 existing_indexes = [index.name for index in pc.list_indexes()]
 
@@ -25,11 +26,13 @@ if index_name not in existing_indexes:
             region="us-east-1"
         )
     )
-    
-    # Add these two lines so Python waits patiently for Pinecone to finish building
-    while not pc.describe_index(index_name).status['ready']:
+
+    while not pc.describe_index(index_name).status["ready"]:
         time.sleep(2)
-    print("Index Created Succesfully.")
+
+    print(f"Index '{index_name}' created successfully!")
 
 else:
-    print(f"Index '{index_name}' already exists!")
+    info = pc.describe_index(index_name)
+    print(f"Index '{index_name}' already exists.")
+    print(f"Dimension: {info.dimension}")

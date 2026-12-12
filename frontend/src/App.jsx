@@ -1,122 +1,203 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { checkBackendHealth, fetchFiles } from "./api/client";
+import { AssistantView } from "./components/AssistantView";
+import { DocumentsView } from "./components/DocumentsView";
+import { HomeView } from "./components/HomeView";
+import { BrandLogo, MenuIcon } from "./components/Icons";
+import { Sidebar } from "./components/Sidebar";
+import "./App.css";
+
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem("academic-rag-theme");
+    if (saved === "light" || saved === "dark") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  ) {
+    return "dark";
+  }
+  return "light";
+}
 
 function App() {
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [sources, setSources] = useState([]);
-  const [file, setFile] = useState(null);
-  const [files, setFiles] = useState([]);
+  const [activeView, setActiveView] = useState("home");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState(getInitialTheme);
 
-  async function refreshFiles() {
-    try {
-      const response = await fetch("http://127.0.0.1:8000/files");
-      const data = await response.json();
-      setFiles(data.files || []);
-    } catch (err) {
-      console.error("Failed to load files:", err);
-    }
-  }
+  const [files, setFiles] = useState([]);
+  const [loadingFiles, setLoadingFiles] = useState(true);
+  const [filesError, setFilesError] = useState("");
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [sessionFileMeta, setSessionFileMeta] = useState({});
+  const [turns, setTurns] = useState([]);
 
   useEffect(() => {
-    refreshFiles();
+    document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem("academic-rag-theme", theme);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [theme]);
+
+  const loadWorkspaceData = useCallback(async (signal) => {
+    try {
+      const [healthResult, filesResult] = await Promise.allSettled([
+        checkBackendHealth(signal),
+        fetchFiles(signal),
+      ]);
+
+      if (signal?.aborted) return;
+
+      if (healthResult.status === "fulfilled") {
+        setBackendStatus("online");
+      } else {
+        setBackendStatus("offline");
+      }
+
+      if (filesResult.status === "fulfilled") {
+        setFiles(filesResult.value);
+        setFilesError("");
+        if (healthResult.status === "rejected") {
+          setBackendStatus("online");
+        }
+      } else {
+        setFilesError(
+          filesResult.reason?.message ||
+            "Could not reach the backend API at http://127.0.0.1:8000."
+        );
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoadingFiles(false);
+      }
+    }
   }, []);
 
-  async function uploadFile() {
-    if (!file) return;
-    
-    const formData = new FormData();
-    formData.append("file", file);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadWorkspaceData(controller.signal);
+    return () => controller.abort();
+  }, [loadWorkspaceData]);
 
-    const response = await fetch("http://127.0.0.1:8000/upload", {
-      method: "POST",
-      body: formData,
-    });
+  const handleManualRefresh = useCallback(async () => {
+    setLoadingFiles(true);
+    setBackendStatus("checking");
+    await loadWorkspaceData();
+  }, [loadWorkspaceData]);
 
-    if (response.ok) {
-      alert("File uploaded successfully!");
-      setFile(null);
-      refreshFiles();
-    } else {
-      alert("Upload failed. Please try again.");
-    }
-  }
-
-  async function askQuestion() {
-    const response = await fetch(
-      "http://127.0.0.1:8000/ask",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          question: question
-        })
+  const handleUploadComplete = useCallback(
+    async ({ filename, result }) => {
+      if (
+        filename &&
+        result &&
+        !result.duplicate &&
+        typeof result.total_pages === "number"
+      ) {
+        setSessionFileMeta((prev) => ({
+          ...prev,
+          [filename]: {
+            total_pages: result.total_pages,
+            total_chunks: result.total_chunks,
+          },
+        }));
       }
-    );
-
-    const data = await response.json();
-    console.log("Data from backend:", data);
-    setAnswer(data.answer);
-    setSources(data.sources);
-  }
+      setLoadingFiles(true);
+      await loadWorkspaceData();
+    },
+    [loadWorkspaceData]
+  );
 
   return (
-    <div>
-      <h1>Academic RAG</h1>
-
-      <input type="file" onChange={(e) => setFile(e.target.files[0])} />
-      <button onClick={uploadFile}>Upload File</button>
-
-      <br /><br />
-
-      <h3>Uploaded Files</h3>
-
-      {files.length === 0 ? (
-        <p>No files uploaded yet.</p>
-      ) : (
-        <ul>
-          {files.map((f) => (
-            <li key={f.name}>
-              <a
-                href={`http://127.0.0.1:8000/files/${encodeURIComponent(f.name)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {f.name}
-              </a>{" "}
-              ({f.size_mb} MB)
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <br /><br />
-
-      <input
-        value={question}
-        onChange={(e) =>
-          setQuestion(e.target.value)
+    <div className="app-layout">
+      <Sidebar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        files={files}
+        backendStatus={backendStatus}
+        onRefreshStatus={handleManualRefresh}
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((prev) => (prev === "dark" ? "light" : "dark"))
         }
-        placeholder="Ask something..."
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
       />
 
-      <button onClick={askQuestion}>
-        Ask
-      </button>
+      <div className="app-main-column">
+        <header className="mobile-topbar">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open navigation menu"
+          >
+            <MenuIcon size={20} />
+          </button>
 
-      <h3>Answer</h3>
-            
-      {/* This checks if the answer is a list (Array) and extracts the text from the first item */}
-      <p>{Array.isArray(answer) ? answer[0].text : (typeof answer === 'object' ? answer.text : answer)}</p>
+          <button
+            type="button"
+            className="mobile-brand brand-home-btn"
+            onClick={() => setActiveView("home")}
+          >
+            <BrandLogo className="brand-logo-sm" />
+            <span>DocuMind</span>
+          </button>
 
-      <h3>Retrieved Sources</h3>
+          <div className="mobile-nav-pills">
+            <button
+              type="button"
+              className={`mobile-switch-btn ${activeView === "assistant" ? "is-active" : ""}`}
+              onClick={() => setActiveView("assistant")}
+            >
+              Ask
+            </button>
+            <button
+              type="button"
+              className={`mobile-switch-btn ${activeView === "documents" ? "is-active" : ""}`}
+              onClick={() => setActiveView("documents")}
+            >
+              Docs ({files.length})
+            </button>
+          </div>
+        </header>
 
-      {sources && sources.map((source, index) => (
-        <p key={index}>
-          {source.text ? source.text : "No text available"}
-        </p>
-      ))}
+        <main className="app-main-content">
+          {activeView === "home" ? (
+            <HomeView
+              files={files}
+              loadingFiles={loadingFiles}
+              backendStatus={backendStatus}
+              onStartAsking={() => setActiveView("assistant")}
+              onExploreDocuments={() => setActiveView("documents")}
+            />
+          ) : activeView === "assistant" ? (
+            <AssistantView
+              files={files}
+              turns={turns}
+              onAddTurn={(turn) => setTurns((prev) => [...prev, turn])}
+              onClearTurns={() => setTurns([])}
+              onGoToDocuments={() => setActiveView("documents")}
+            />
+          ) : (
+            <DocumentsView
+              files={files}
+              loadingFiles={loadingFiles}
+              filesError={filesError}
+              sessionFileMeta={sessionFileMeta}
+              onRefreshFiles={handleManualRefresh}
+              onUploadComplete={handleUploadComplete}
+              onGoToAssistant={() => setActiveView("assistant")}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
